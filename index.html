@@ -21,15 +21,17 @@
       border: 1px solid rgba(255, 255, 255, 0.15);
       box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
     }
+    /* Memastikan video kamera memenuhi kotak hitam secara estetik */
     #interactive-reader {
+      width: 100% !important;
       border: none !important;
-    }
-    #interactive-reader__dashboard {
-      display: none !important; /* Sembunyikan tombol bawaan library yang mengganggu */
+      background: transparent !important;
     }
     #interactive-reader video {
-      border-radius: 16px;
-      object-fit: cover;
+      width: 100% !important;
+      height: 200px !important;
+      object-fit: cover !important;
+      border-radius: 16px !important;
     }
   </style>
 </head>
@@ -46,8 +48,8 @@
       <p class="text-xs text-emerald-300 tracking-widest uppercase">Student Attendance</p>
     </div>
 
-    <div class="relative bg-black/20 rounded-2xl p-2 border border-white/5 mb-6 overflow-hidden">
-      <div id="interactive-reader" class="w-full"></div>
+    <div class="relative bg-black/30 rounded-2xl p-2 border border-white/5 mb-6 min-h-[216px] flex items-center justify-center">
+      <div id="interactive-reader"></div>
     </div>
 
     <div id="result-box" class="hidden p-4 rounded-xl border transition-all duration-300 text-left">
@@ -56,7 +58,7 @@
         <p><span class="text-white/60">Nama:</span> <span id="res-nama" class="font-semibold text-emerald-300"></span></p>
         <p><span class="text-white/60">Kelas:</span> <span id="res-kelas"></span></p>
         <p><span class="text-white/60">Waktu:</span> <span id="res-waktu"></span></p>
-        <p><span class="text-white/60">Status:</span> <span id="res-status" class="font-bold text-emerald-400"></span></p>
+        <p><span class="text-white/60">Status:</span> <span id="res-status" class="font-bold"></span></p>
       </div>
     </div>
 
@@ -66,25 +68,44 @@
   </div>
 
   <script>
-    // MASUKKAN URL WEB APP GOOGLE APPS SCRIPT ANDA DI SINI
+    // Taruh URL Web App Google Apps Script Anda (yang berakhiran /exec) di sini
     const API_URL = "https://script.google.com/macros/s/AKfycbzx4Dd2MxBYAH5xc0uBodGRujFXHA3g_scXH7_wpzxdRrcrsDTMg3A5pU8lffFs-w_yqg/exec"; 
 
-    let lastScannedCode = "";
+    let html5QrCode;
     let isProcessing = false;
 
-    function onScanSuccess(decodedText) {
-      if (isProcessing || decodedText === lastScannedCode) return;
+    function startLiveScan() {
+      // Menggunakan kelas murni Html5Qrcode untuk mematikan layout bawaan yang merusak tampilan
+      html5QrCode = new Html5Qrcode("interactive-reader");
       
-      isProcessing = true;
-      lastScannedCode = decodedText;
+      const config = { 
+        fps: 15, 
+        qrbox: function(viewfinderWidth, viewfinderHeight) {
+          return { width: viewfinderWidth * 0.7, height: viewfinderHeight * 0.7 };
+        }
+      };
 
-      // Suara bip sukses scan
+      // Mulai jalankan kamera belakang secara otomatis
+      html5QrCode.start(
+        { facingMode: "environment" }, 
+        config, 
+        onScanSuccess
+      ).catch(err => {
+        console.error("Gagal memulai kamera: ", err);
+      });
+    }
+
+    function onScanSuccess(decodedText) {
+      if (isProcessing) return;
+      isProcessing = true;
+
+      // Efek suara sukses mendeteksi
       let audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2568/2568-84.wav');
       audio.play();
 
       showStatusLoading();
 
-      // Kirim data ke Google Apps Script (Backend)
+      // Lempar data ke database Google Sheets
       fetch(API_URL, {
         method: "POST",
         mode: "cors",
@@ -94,15 +115,12 @@
       .then(res => res.json())
       .then(data => {
         showResult(data);
-        // Beri jeda 4 detik sebelum kamera bisa menscan siswa berikutnya otomatis
-        setTimeout(() => {
-          isProcessing = false;
-          lastScannedCode = "";
-        }, 4000);
+        // Jeda waktu 4 detik sebelum sistem siap scan siswa berikutnya secara otomatis
+        setTimeout(() => { isProcessing = false; }, 4000);
       })
       .catch(err => {
-        showResult({ success: false, message: "❌ Gagal terhubung ke server database!" });
-        setTimeout(() => { isProcessing = false; lastScannedCode = ""; }, 4000);
+        showResult({ success: false, message: "❌ Koneksi Cloud Database Terputus!" });
+        setTimeout(() => { isProcessing = false; }, 4000);
       });
     }
 
@@ -138,13 +156,8 @@
       document.getElementById('res-status').innerText = data.status || "-";
     }
 
-    // Jalankan Kamera secara otomatis saat web dibuka
-    const html5QrcodeScanner = new Html5QrcodeScanner("interactive-reader", { 
-      fps: 15, 
-      qrbox: { width: 250, height: 250 },
-      rememberLastUsedCamera: true
-    });
-    html5QrcodeScanner.render(onScanSuccess);
+    // Jalankan pemindai begitu halaman selesai dimuat
+    window.addEventListener('DOMContentLoaded', startLiveScan);
   </script>
 </body>
 </html>
